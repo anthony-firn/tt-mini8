@@ -83,17 +83,21 @@ async def reset(dut, cycles=2):
     dut.rst_n.value = 1
 
 
-async def load(dut, words, read_only=False, junk=0):
+async def load(dut, words, read_only=False, junk=0, before=None):
     """From reset, send `words` op byte first (junk in the op byte's ignored
-    top nibble). With read_only, step through instead and check the readback."""
+    top nibble). Before each clock uo_out shows the byte stored there: with
+    read_only the clock only steps and the bytes must be `words`; when
+    writing they must be `before`, the program being overwritten, if known."""
     await set_mode(dut, LOAD | (READ_ONLY if read_only else 0))
+    shown = words if read_only else before
     for i, w in enumerate(words):
         for half, byte in enumerate((w >> 8, w & 0xFF)):
             assert status(dut) == (i % 16, 0, half), f"load word {i} byte {half}"
-            if read_only:
+            if shown is not None:
+                want = shown[i] & 0xFF if half else shown[i] >> 8
                 got = dut.uo_out.value.to_unsigned()
-                assert got == byte, f"readback word {i} byte {half}: {got:#x}, want {byte:#x}"
-            else:
+                assert got == want, f"readback word {i} byte {half}: {got:#x}, want {want:#x}"
+            if not read_only:
                 dut.ui_in.value = byte | (junk << 4 if half == 0 else 0)
             await FallingEdge(dut.clk)
     dut.ui_in.value = 0
@@ -185,15 +189,18 @@ async def test_bit_ops(dut):
 
 @cocotb.test()
 async def test_random_programs(dut):
-    """Seeded random programs: load, read back, run, compare every cycle."""
+    """Seeded random programs: load (checking that uo_out shows the previous
+    program while it is overwritten), read back, run, compare every cycle."""
     rng = random.Random(RANDOM_SEED)
     dut._log.info(f"{RANDOM_PROGRAMS} programs, seed {RANDOM_SEED}")
     await start(dut)
     ops = [0] * 16
+    prev = None  # what the memory holds before the first program is not known here
     for n in range(RANDOM_PROGRAMS):
         prog = random_program(rng)
         await reset(dut)
-        await load(dut, prog, junk=rng.randrange(16))
+        await load(dut, prog, junk=rng.randrange(16), before=prev)
+        prev = prog
         await reset(dut)
         await load(dut, prog, read_only=True)
         await set_mode(dut, 0)
@@ -208,6 +215,51 @@ async def test_random_programs(dut):
             await FallingEdge(dut.clk)
     dut._log.info(f"{RANDOM_PROGRAMS} programs passed; instructions run per opcode 0-F: {ops}")
     assert all(ops), "every opcode ran at least once"
+
+
+@cocotb.test()
+async def test_load_mode_mid_word(dut):
+    """uio[7] dropped after an op byte: the CPU runs from there, including the
+    half-written word (new op, old arg). uio[7] raised again without a reset:
+    loading goes on at the CPU's pc with an op byte. uio[5] and uio[4] follow
+    uio[7] at once."""
+    await start(dut)
+    await load_and_verify(dut, COUNTDOWN)
+    await reset(dut)
+    await load(dut, BITOPS[:3], before=COUNTDOWN)
+    assert dut.uo_out.value.to_unsigned() == COUNTDOWN[3] >> 8, "old op byte of word 3"
+    dut.ui_in.value = BITOPS[3] >> 8  # the op byte of word 3 only
+    await FallingEdge(dut.clk)
+    assert status(dut) == (3, 0, 1), "halfway through word 3"
+    torn = BITOPS[:3] + [BITOPS[3] & 0xF00 | COUNTDOWN[3] & 0xFF] + COUNTDOWN[4:]
+    await set_mode(dut, 0)
+    model = Mini8(torn)
+    model.pc = 3
+    for k in range(12):  # run until OUT has set the strobe
+        got, want = run_pins(dut), model.pins()
+        assert got == want, f"run cycle {k}: got {got}, want {want}"
+        if got[2]:
+            break
+        model.step()
+        await FallingEdge(dut.clk)
+    else:
+        assert False, "OUT did not run"
+    pc = model.pc
+    await set_mode(dut, LOAD)
+    assert status(dut) == (pc, 0, 0), "load mode: strobe off, op byte next"
+    new = ins(LDI, 0x5A)
+    for half, byte in enumerate((new >> 8, new & 0xFF)):
+        assert status(dut) == (pc, 0, half), f"word {pc} byte {half}"
+        old = torn[pc] & 0xFF if half else torn[pc] >> 8
+        assert dut.uo_out.value.to_unsigned() == old, f"old byte {half} of word {pc}"
+        dut.ui_in.value = byte
+        await FallingEdge(dut.clk)
+    dut.ui_in.value = 0
+    await set_mode(dut, 0)
+    assert run_pins(dut) == (model.port, (pc + 1) % 16, 0), "back in run mode, strobe off"
+    torn[pc] = new
+    await reset(dut)
+    await load(dut, torn, read_only=True)
 
 
 @cocotb.test()

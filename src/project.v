@@ -51,8 +51,10 @@ module tt_um_anthony_firn_mini8 (
       .rdata(rdata)
   );
 
+  // The strobe shows only in run mode and the byte phase only in load mode,
+  // from the moment uio[7] changes.
   assign uo_out  = load ? rdata : port;
-  assign uio_out = {2'b00, half, wrote, pc};
+  assign uio_out = {2'b00, half & load, wrote & ~load, pc};
   assign uio_oe  = 8'b0011_1111;  // uio[5:0] are outputs, uio[7:6] inputs
 
   // List all unused inputs to prevent warnings

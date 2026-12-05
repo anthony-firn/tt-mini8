@@ -17,10 +17,14 @@
 
   "//": "CLOCK_PERIOD - Increase this in case you are getting setup time violations.",
   "//": "The value is in nanoseconds, so 20ns == 50MHz.",
-  "//": "tt-mini8 loadable: 25 ns (40 MHz), as on main. Typical and fast corners meet it; the slow corner",
-  "//": "(ss, 125 C, 3.0 V) misses it by 7.2 ns, so the layout meets every corner at 32.5 ns (30.7 MHz).",
-  "//": "A 35 ns target gave a worse layout (slow corner needs 37.2 ns): the resizer then works less.",
+  "//": "tt-mini8 loadable: 25 ns (40 MHz), as on main, is a deliberately tight target for place and route.",
+  "//": "Typical and fast corners meet it; the slow corner (ss, 125 C, 3.0 V) does not. A 35 ns target gave",
+  "//": "a worse layout (slow corner needs 37.1 ns): the resizer then works less. Sign-off is at 30 MHz below.",
   "CLOCK_PERIOD": 25,
+
+  "//": "tt-mini8 loadable: sign-off timing (post-route STA, all corners) at 33.3 ns (30 MHz), the clock",
+  "//": "the datasheet gives: LibreLane's base.sdc with only the period changed.",
+  "SIGNOFF_SDC_FILE": "dir::signoff.sdc",
 
   "//": "tt-mini8 loadable: keep the resizer from using delay cells (dlya/dlyb/dlyc) as fanout buffers;",
   "//": "it picked dlyb_1 (3.3 ns at ss) as the weakest cell with Z = I. On its own this did not improve the slack.",

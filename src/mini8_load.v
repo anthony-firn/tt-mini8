@@ -14,7 +14,9 @@
 // din[7:4] is ignored), then the arg byte, after which pc moves to the next
 // word. `half` tells which byte comes next. With `wen` low the clock only
 // steps through the memory, which `rdata` shows a byte at a time, so the
-// program can be read back. Reset clears pc and `half`, not the program.
+// program can be read back. Reset clears pc and `half`, not the program;
+// run mode clears `half`, so a load entered without a reset starts with an
+// op byte at the current pc.
 module mini8_load(input clk, input rst, input load, input wen, input [7:0] din,
                   output [7:0] out, output [3:0] at, output reg wrote,
                   output reg half, output [7:0] rdata);
@@ -75,6 +77,7 @@ module mini8_load(input clk, input rst, input load, input wen, input [7:0] din,
     end else begin
       pc <= pc + 4'd1;
       wrote <= (op == 4'h9);
+      half <= 1'b0;
       if (writes_acc) begin
         acc <= alu;
         zero <= (alu == 8'd0);
