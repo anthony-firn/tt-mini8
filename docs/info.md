@@ -39,8 +39,9 @@ Fibonacci machine the ROM describes, not the full instruction set.
 
 ## How to test
 
-1. Select the project and set a clock. The flow checks timing at 50 MHz;
-   the default is 10 MHz. A slow or hand-stepped clock works too.
+1. Select the project and set a clock. The default is 10 MHz. The layout
+   meets timing at 40 MHz at every corner the flow checks (slow corner:
+   ss, 125 °C, 3.0 V). A slow or hand-stepped clock works too.
 2. Hold `rst_n` low for at least one rising clock edge, then release it.
 3. Sample `uo_out` on a rising clock edge while `uio[4]` is high. Expect
    1, 2, 3, 5, 8, 13, ... `uio[3:0]` counts 0 to 12, then 4 to 12 repeatedly.
@@ -50,8 +51,9 @@ show segment patterns rather than digits.
 
 In simulation: `cd test && make` runs the cocotb tests on the RTL, and
 `make GATES=yes` runs the same tests on the gate-level netlist after
-hardening. They check every pin cycle by cycle against the program for
-more than 40 outputs, the reset state, and a reset in the middle of a run.
+hardening (functional, unit-delay cells). They check every pin cycle by
+cycle against the program for more than 40 outputs, the reset state, and a
+reset in the middle of a run.
 
 ## External hardware
 
