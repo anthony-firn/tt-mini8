@@ -19,6 +19,18 @@ def ins(op, arg=0):
     return (op & 0xF) << 8 | (arg & 0xFF)
 
 
+# Opcode weights for random programs: every opcode, including the unused
+# C-F (NOPs), with extra LDI, ST and OUT and few jumps, so the registers hold
+# varied values and ALU results reach the pins before a loop takes over.
+# NOP LDI LD ST ADD SUB AND OR XOR OUT JMP JZ C D E F
+OP_WEIGHTS = [2, 6, 2, 6, 4, 4, 4, 4, 4, 8, 1, 2, 1, 1, 1, 1]
+
+
+def random_program(rng):
+    """16 random words: weighted opcodes, all 8 arg bits random."""
+    return [ins(op, rng.randrange(256)) for op in rng.choices(range(16), OP_WEIGHTS, k=16)]
+
+
 def rom_program(path=Path(__file__).parent.parent / "src" / "mini8.v"):
     """The Fibonacci program from the fixed-ROM mini8.v, padded with NOPs."""
     words = [int(w, 16) for w in re.findall(r"\? 12'h([0-9A-Fa-f]{3}) :", Path(path).read_text())]

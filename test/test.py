@@ -23,7 +23,8 @@ from cocotb.triggers import ClockCycles, FallingEdge, Timer
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from mini8_model import (  # noqa: E402
-    ADD, AND, JMP, JZ, LD, LDI, OR, OUT, ST, SUB, XOR, Mini8, ins, rom_program,
+    ADD, AND, JMP, JZ, LD, LDI, OR, OUT, ST, SUB, XOR, Mini8, ins, random_program,
+    rom_program,
 )
 
 LOAD = 0x80        # uio_in[7]: load mode
@@ -190,7 +191,7 @@ async def test_random_programs(dut):
     await start(dut)
     ops = [0] * 16
     for n in range(RANDOM_PROGRAMS):
-        prog = [rng.randrange(1 << 12) for _ in range(16)]
+        prog = random_program(rng)
         await reset(dut)
         await load(dut, prog, junk=rng.randrange(16))
         await reset(dut)
