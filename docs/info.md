@@ -98,6 +98,7 @@ program and read `uo_out` and `uio[5:0]`; a logic analyzer works too.
   fabricated or measured.
 - The program memory is 192 flip-flops, which is most of the tile. Its
   contents are random after power-up, so load a program before running.
-- At the slow corner there are 67 max-slew warnings above the library's 3 ns limit
-  (up to 4.4 ns); LibreLane reports these as warnings. None at the typical
-  or fast corner.
+- At the slow corner only, 67 pins on 8 fanout nets exceed the flow's 3 ns
+  max-transition limit (worst 4.39 ns). LibreLane reports them as warnings,
+  the sign-off slack includes their delay, and there are none at the
+  typical or fast corner.

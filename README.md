@@ -36,7 +36,7 @@ read from the same metrics.
 
 | | loadable (this branch) | fixed ROM (`main`) |
 |---|---|---|
-| Timing | **Meets every corner at 30 MHz (slow-corner limited), about 64 MHz typical.** Signed off by the flow's post-route STA at 33.3 ns, all 9 corners. 25 ns is a deliberately tight place-and-route target | Meets every corner at 40 MHz (25 ns), about 69 MHz typical |
+| Timing | **Signed off at 30 MHz: post-route STA meets setup and hold at all 9 corners (worst setup slack +2.57 ns, slow corner); the typical corner alone reaches about 64 MHz.** Tile logic only; the chip's pads and Tiny Tapeout's multiplexer are not modelled. 25 ns is a deliberately tight place-and-route target | Meets every corner at 40 MHz (25 ns), about 69 MHz typical |
 | Fits | **1x1**: die 346.64 x 160.72 µm, core 51,967 µm² | 1x1, same die |
 | Synthesis (Yosys) | 947 cells, 247 flip-flops (192 program memory, 55 CPU), 32,406 µm² | 276 cells, 44 flip-flops, 6,579 µm² |
 | After place and route | 1,644 cells: the 947 logic cells, 243 timing-repair buffers, 28 clock-tree cells, 348 tap and 78 endcap; plus 1,128 fill | 766 cells; plus 1,059 fill |
@@ -50,7 +50,7 @@ read from the same metrics.
 | Tiny Tapeout precheck | 13 of 13 checks pass | 13 of 13 |
 | Gate-level simulation | 8 of 8 cocotb tests pass on the netlist from the layout, 300 random programs included | 3 of 3 |
 | Power (OpenROAD estimate, default activity) | 5.3 mW typical, 6.4 mW fast corner, at 30 MHz | 1.4 / 1.7 mW at 40 MHz |
-| Max-slew warnings | 67 at the slow corner (up to 4.39 ns against 3.0 ns), none at tt or ff; 13 max-fanout warnings; no max-capacitance | 34 at ss (up to 3.56 ns), 1 max-capacitance |
+| Max-slew warnings | At the slow corner only, 67 pins on 8 fanout nets exceed the flow's 3 ns max-transition limit (worst 4.39 ns); LibreLane reports them as warnings, the sign-off slack above includes their delay, and there are none at tt or ff; 13 max-fanout warnings; no max-capacitance | 34 at ss (up to 3.56 ns), 1 max-capacitance |
 
 **Fits 1x1: yes**, at 83 % utilization, with DRC, LVS and antenna clean. The
 program memory dominates: its 192 flip-flops (12,200 µm²), their 192
@@ -273,7 +273,9 @@ ignoring bit 7 is caught only by the random programs (4 of 300), because no
 directed program produces 0x80. The readback checks catch load-path bugs.
 A readback that shows the other byte of the word while writing passed all
 300 programs until the write-pass check was added; with the check, all 300
-catch it (in an Icarus harness that runs the same programs and checks).
+catch it in an Icarus harness that runs the same programs and checks. The
+cocotb test can check 299 of them, since the first program has no known
+predecessor to compare against.
 
 Locally: `cd test && make` (needs Icarus Verilog and
 `pip install -r test/requirements.txt`).
