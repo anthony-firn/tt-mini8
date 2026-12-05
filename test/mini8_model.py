@@ -27,8 +27,16 @@ OP_WEIGHTS = [2, 6, 2, 6, 4, 4, 4, 4, 4, 8, 1, 2, 1, 1, 1, 1]
 
 
 def random_program(rng):
-    """16 random words: weighted opcodes, all 8 arg bits random."""
-    return [ins(op, rng.randrange(256)) for op in rng.choices(range(16), OP_WEIGHTS, k=16)]
+    """16 random words: weighted opcodes, all 8 arg bits random, and half the
+    LDI immediates edge values (0, 1, 0x7F, 0x80, 0xFF, a power of two) so
+    the zero flag and the carries see them."""
+    words = []
+    for op in rng.choices(range(16), OP_WEIGHTS, k=16):
+        arg = rng.randrange(256)
+        if op == LDI and rng.random() < 0.5:
+            arg = rng.choice([0x00, 0x01, 0x7F, 0x80, 0xFF, 1 << rng.randrange(8)])
+        words.append(ins(op, arg))
+    return words
 
 
 def rom_program(path=Path(__file__).parent.parent / "src" / "mini8.v"):

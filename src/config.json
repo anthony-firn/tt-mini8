@@ -17,8 +17,13 @@
 
   "//": "CLOCK_PERIOD - Increase this in case you are getting setup time violations.",
   "//": "The value is in nanoseconds, so 20ns == 50MHz.",
-  "//": "tt-mini8 loadable: 35 ns (28.6 MHz). At 25 ns the slow corner (ss, 125 C, 3.0 V) missed setup by 7.9 ns.",
+  "//": "tt-mini8 loadable: 35 ns (28.6 MHz). At 25 ns the slow corner (ss, 125 C, 3.0 V) misses setup.",
   "CLOCK_PERIOD": 35,
+
+  "//": "tt-mini8 loadable: keep the resizer from using delay cells (dlya/dlyb/dlyc) as buffers.",
+  "//": "Without this it picked dlyb_1, the weakest cell with Z = I (3.3 ns at ss), to split fanout,",
+  "//": "which left slews of up to 7.9 ns and most of the slow-corner setup violation.",
+  "EXTRA_EXCLUDED_CELLS": ["gf180mcu_fd_sc_mcu7t5v0__dly*"],
 
   "//": "Hold slack margin - Increase them in case you are getting hold violations.",
   "PL_RESIZER_HOLD_SLACK_MARGIN": 0.1,
