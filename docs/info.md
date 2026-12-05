@@ -7,7 +7,7 @@ transistor-simulated cells and checked for timing, power and temperature
 In Emergence its program is a fixed 16-word ROM. In this tile the ROM is
 replaced by a 16-word program memory that you write through the pins, so the
 chip runs any program of up to 16 instructions and every instruction is in
-the silicon.
+the layout.
 
 The CPU has a 4-bit program counter, an accumulator, four 8-bit registers
 (r0-r3), a zero flag and an 8-bit output port. It runs one instruction per
@@ -42,11 +42,18 @@ can be read back.
 Reset (`rst_n` low) clears the CPU's registers, the program counter and the
 byte phase. It does not clear the program memory.
 
+Always enter load mode through a reset to start at word 0. Load and run mode
+share the program counter: without a reset, loading goes on at the CPU's
+current pc (op byte first, since run mode clears the byte phase), and
+dropping `uio[7]` mid-word runs the half-written word. `uio[5]` is 0 in run
+mode and `uio[4]` is 0 in load mode, from the moment `uio[7]` changes.
+
 ## How to test
 
-1. Set a clock. The layout meets setup at every corner the flow checks at
-   30 MHz or slower (slow corner: ss, 125 °C, 3.0 V), and at the typical
-   corner up to about 59 MHz. Hold `rst_n` low for at least one rising edge.
+1. Set a clock: 30 MHz or slower. The flow signs off setup and hold at all
+   9 corners at 30 MHz (33.3 ns; the slow corner, ss, 125 °C, 3.0 V, is
+   the limit); the typical corner alone reaches about 64 MHz. Hold `rst_n`
+   low for at least one rising edge.
 2. Set `uio[7]` = 1 and `uio[6]` = 0, release `rst_n`, and present 32 bytes
    on `ui_in`, one per rising edge: op, arg, op, arg, ... for words 0 to 15.
 3. Optional readback: hold `rst_n` low for one edge, set `uio[6]` = 1, and
@@ -76,8 +83,9 @@ In simulation: `cd test && make` runs the cocotb tests on the RTL, and
 hardening. They load and read back each program through the pins and check
 every pin, every cycle, against an instruction-set model
 (`test/mini8_model.py`): Fibonacci (identical to the fixed-ROM chip, cycle
-for cycle), the countdown, AND/OR/XOR/ADD, 300 seeded random programs, and a
-reset during a load and during a run.
+for cycle), the countdown, AND/OR/XOR/ADD, 300 seeded random programs (with
+the readback checked while each one is written), leaving and re-entering
+load mode mid-word, and a reset during a load and during a run.
 
 ## External hardware
 
@@ -90,6 +98,6 @@ program and read `uo_out` and `uio[5:0]`; a logic analyzer works too.
   fabricated or measured.
 - The program memory is 192 flip-flops, which is most of the tile. Its
   contents are random after power-up, so load a program before running.
-- At the slow corner there are 52 max-slew warnings above the library's 3 ns limit
-  (up to 3.9 ns); LibreLane reports these as warnings. None at the typical
+- At the slow corner there are 67 max-slew warnings above the library's 3 ns limit
+  (up to 4.4 ns); LibreLane reports these as warnings. None at the typical
   or fast corner.

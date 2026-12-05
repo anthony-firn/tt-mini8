@@ -16,8 +16,7 @@ layout. Same flow as `main`: the official
 LibreLane (Yosys, OpenROAD, Magic, KLayout, Netgen) on the GlobalFoundries
 180 nm PDK (gf180mcuD), in GitHub Actions.
 
-Nothing has been fabricated. Whether to submit either version is an open
-decision (below).
+Not submitted; nothing fabricated.
 
 ![Layout of the 1x1 tile, rendered from the GDS by the gds workflow](docs/layout.png)
 
@@ -27,47 +26,63 @@ multiplexer.
 
 ## Results
 
-From the hardening run of commit `1ff8190`
-([run 47575175247](https://github.com/anthony-firn/tt-mini8/actions/runs/47575175247),
+From the hardening run of commit `1f48121`
+([run 47579486417](https://github.com/anthony-firn/tt-mini8/actions/runs/47579486417),
 2026-12-05). Every job passed: `gds`, `precheck`, `gl_test`, `test`, `docs`,
-`emergence`. Later commits change only documentation and comments. The
-fixed-ROM column is `main`'s run
+`emergence`. The commit after it changes only documentation and the layout
+picture. The fixed-ROM column is `main`'s run
 ([47563709466](https://github.com/anthony-firn/tt-mini8/actions/runs/47563709466)),
 read from the same metrics.
 
 | | loadable (this branch) | fixed ROM (`main`) |
 |---|---|---|
+| Timing | **Meets every corner at 30 MHz (slow-corner limited), about 64 MHz typical.** Signed off by the flow's post-route STA at 33.3 ns, all 9 corners. 25 ns is a deliberately tight place-and-route target | Meets every corner at 40 MHz (25 ns), about 69 MHz typical |
 | Fits | **1x1**: die 346.64 x 160.72 µm, core 51,967 µm² | 1x1, same die |
-| Synthesis (Yosys) | 979 cells, 247 flip-flops (192 program memory, 55 CPU), 32,559 µm² | 276 cells, 44 flip-flops, 6,579 µm² |
-| After place and route | 1,664 cells: the 979 logic cells, 231 timing-repair buffers, 28 clock-tree cells, 348 tap and 78 endcap; plus 1,184 fill | 766 cells; plus 1,059 fill |
-| Utilization | **83.6 %** of the core | 21.6 % |
-| Routed wire length | 51,528 µm | 10,446 µm |
-| Clock constraint | 25 ns (40 MHz) | 25 ns |
-| Setup slack, worst | **-7.19 ns at ss, 125 °C, 3.0 V**; +8.20 ns at tt, 25 °C, 3.3 V; +11.69 ns at ff, -40 °C, 3.6 V | +0.34 / +10.6 / +14.7 ns |
-| Clock that meets every corner, from the slack | **32.5 ns (30.7 MHz)** or slower; typical corner alone: 16.8 ns (about 59 MHz) | 25 ns (40 MHz); typical about 69 MHz |
-| Hold slack, worst | +0.40 ns (ff). No violations at any corner | +0.42 ns |
+| Synthesis (Yosys) | 947 cells, 247 flip-flops (192 program memory, 55 CPU), 32,406 µm² | 276 cells, 44 flip-flops, 6,579 µm² |
+| After place and route | 1,644 cells: the 947 logic cells, 243 timing-repair buffers, 28 clock-tree cells, 348 tap and 78 endcap; plus 1,128 fill | 766 cells; plus 1,059 fill |
+| Utilization | 83.0 % of the core | 21.6 % |
+| Routed wire length | 51,408 µm | 10,446 µm |
+| Hold slack, worst | +0.45 ns (ff). No violations at any corner | +0.42 ns |
 | Critical path (ss) | pc -> 16-to-1 program-memory multiplexer -> register select -> 8-bit add/subtract -> zero flag | pc -> ROM decode -> register select -> add -> `acc[7]` |
 | DRC | 0: Magic, the KLayout GF180MCU deck (in precheck) and the router | 0 |
 | LVS (Netgen) | 0 errors | 0 |
 | Antenna | 0 violating nets | 0 |
 | Tiny Tapeout precheck | 13 of 13 checks pass | 13 of 13 |
-| Gate-level simulation | 7 of 7 cocotb tests pass on the netlist from the layout, 300 random programs included | 3 of 3 |
-| Power at 40 MHz (OpenROAD estimate, default activity) | 7.4 mW typical, 8.9 mW fast corner | 1.4 / 1.7 mW |
-| Max-slew warnings | 52 at the slow corner (up to 3.91 ns against 3.0 ns), none at tt or ff; 13 max-fanout warnings; no max-capacitance | 34 at ss (up to 3.56 ns), 1 max-capacitance |
+| Gate-level simulation | 8 of 8 cocotb tests pass on the netlist from the layout, 300 random programs included | 3 of 3 |
+| Power (OpenROAD estimate, default activity) | 5.3 mW typical, 6.4 mW fast corner, at 30 MHz | 1.4 / 1.7 mW at 40 MHz |
+| Max-slew warnings | 67 at the slow corner (up to 4.39 ns against 3.0 ns), none at tt or ff; 13 max-fanout warnings; no max-capacitance | 34 at ss (up to 3.56 ns), 1 max-capacitance |
 
-**Fits 1x1: yes**, at 84 % utilization, with DRC, LVS and antenna clean. The
+**Fits 1x1: yes**, at 83 % utilization, with DRC, LVS and antenna clean. The
 program memory dominates: its 192 flip-flops (12,200 µm²), their 192
 write-enable multiplexers (6,300 µm²) and the read multiplexer are about two
-thirds of the 32,600 µm² of logic.
+thirds of the 32,400 µm² of logic.
 
-**Timing at 25 ns: not at every corner.** The typical and fast corners meet
-25 ns with 8.2 and 11.7 ns to spare; the slow corner misses it by 7.2 ns. On
-one clock, setup slack moves one for one with the period, so this layout
-meets every corner at 32.5 ns (30.7 MHz) or slower. Tiny Tapeout lets the
-user pick the clock (the default in info.yaml is 10 MHz), and LibreLane's
-GF180 configuration only signs off the typical corner, so the flow passes.
-The fixed-ROM version meets 40 MHz everywhere because synthesis turns its
-ROM into a few gates; here the pc first selects one of 16 stored words.
+**Timing.** Place and route aims at 25 ns (40 MHz) on purpose: a looser
+target gave a slower layout (history below). The post-route sign-off STA then
+checks the layout at 33.3 ns (30 MHz), with LibreLane's own `base.sdc` and
+only the period changed ([`src/signoff.sdc`](src/signoff.sdc),
+`SIGNOFF_SDC_FILE`). It meets setup and hold at all 9 corners (ss, tt and ff,
+each with minimum, nominal and maximum parasitics). Worst of the three per
+process corner:
+
+| corner | setup slack at 33.3 ns | hold slack | shortest clock, register to register |
+|---|---|---|---|
+| ss, 125 °C, 3.0 V | +2.57 ns | +2.25 ns | 30.8 ns (32.5 MHz) |
+| tt, 25 °C, 3.3 V | +14.78 ns | +0.99 ns | 15.6 ns (64 MHz) |
+| ff, -40 °C, 3.6 V | +16.95 ns | +0.45 ns | 9.1 ns (110 MHz) |
+
+The last column is OpenSTA's `report_clock_min_period` in the same run. The
+slow corner sets the limit: its longest path, pc through the 16-to-1 memory
+multiplexer, the register select and the add/subtract to the zero flag,
+needs 30.8 ns. Paths to and from the pins scale differently, because the
+SDC's input and output delays are 20 % of the period: they gain only 0.8 ns
+per ns of period; by that rule they still meet 15.6 ns at the typical
+corner. The 67
+slow-corner slew warnings make the slow-corner figures less precise, which
+is why 30 MHz is advertised, not 32.5. Tiny Tapeout lets the user pick the
+clock (the default in info.yaml is 10 MHz). The fixed-ROM version meets 40 MHz
+everywhere because synthesis turns its ROM into a few gates; here the pc
+first selects one of 16 stored words.
 
 How it got here, all in GitHub Actions:
 
@@ -78,7 +93,8 @@ How it got here, all in GitHub Actions:
 | 47574523698 | delay cells excluded, 25 ns | -8.63 ns | 342 (up to 7.69 ns) |
 | [47574523721](https://github.com/anthony-firn/tt-mini8/actions/runs/47574523721) | delay cells excluded, 35 ns | -4.11 ns (needs 39.1 ns) | 326 (up to 7.87 ns) |
 | 47575174967 | + post-route repair, 35 ns | -2.14 ns (needs 37.1 ns) | 28 (up to 3.81 ns) |
-| [47575175247](https://github.com/anthony-firn/tt-mini8/actions/runs/47575175247) | **+ post-route repair, 25 ns (this branch)** | **-7.19 ns (needs 32.2 ns)** | **52 (up to 3.91 ns)** |
+| [47575175247](https://github.com/anthony-firn/tt-mini8/actions/runs/47575175247) | + post-route repair, 25 ns | -7.19 ns (needs 32.2 ns) | 52 (up to 3.91 ns) |
+| [47579486417](https://github.com/anthony-firn/tt-mini8/actions/runs/47579486417) | the same, with run mode clearing the byte phase (this branch); sign-off at 33.3 ns | +2.57 ns at 33.3 ns (needs 30.8 ns) | 67 (up to 4.39 ns) |
 
 Two things came out of this. First, relaxing the constraint makes the
 layout slower at the slow corner: the resizer stops once its estimate meets
@@ -88,7 +104,10 @@ Second, the template's flow stops repairing before routing, and fanout nets
 that looked fine on the placement estimate ended up with slews of 7-8 ns at
 the slow corner.
 Running the repair again after global routing (`RUN_POST_GRT_DESIGN_REPAIR`,
-`RUN_POST_GRT_RESIZER_TIMING`) brings the worst slew to 3.9 ns. Runs
+`RUN_POST_GRT_RESIZER_TIMING`) brings the worst slew to 3.9-4.4 ns. The last
+two rows differ only by the byte-phase change, a few gates, yet the slow
+corner needs 1.4 ns less: small changes move this figure by about that much.
+Runs
 47574523698 and 47575174967 were on temporary probe branches, since deleted.
 
 **3D viewer.** The template's `viewer` job publishes the GDS to GitHub Pages.
@@ -102,8 +121,8 @@ files and netlist are in each `gds` run's `tt_submission` artifact.
 | `ui_in[7:0]` | unused | program byte in: op byte (opcode in `ui[3:0]`), then arg byte |
 | `uo_out[7:0]` | the CPU's output port | readback: the stored byte at the load position |
 | `uio[3:0]` (out) | program counter | word address (the program counter is the load address) |
-| `uio[4]` (out) | high for the one cycle after OUT writes the port | 0 |
-| `uio[5]` (out) | 0 | byte phase: 0 = op byte next, 1 = arg byte next |
+| `uio[4]` (out) | high for the one cycle after OUT writes the port | 0, from the moment `uio[7]` rises |
+| `uio[5]` (out) | 0, from the moment `uio[7]` falls | byte phase: 0 = op byte next, 1 = arg byte next |
 | `uio[6]` (in) | ignored | 1 = step through without writing (read back) |
 | `uio[7]` (in) | 0 = run | 1 = load: the CPU stops |
 | `rst_n` | low = synchronous reset (mini8's `rst` is `~rst_n`): clears the CPU, the program counter and the byte phase, not the program | |
@@ -123,6 +142,16 @@ other words keep what they held). To read the program back: reset, set
 `uio[7]` = `uio[6]` = 1, and read `uo_out` before each of 32 edges. Byte
 sequences for the Fibonacci and countdown programs are in
 [docs/info.md](docs/info.md).
+
+**Changing mode mid-word.** Load mode and run mode share the program counter,
+so a reset is the way to start a load at word 0. Without one:
+
+- Dropping `uio[7]` after an op byte runs the program from that word, which
+  now holds the new op and the old arg.
+- Run mode clears the byte phase, so raising `uio[7]` again without a reset
+  goes on loading at the CPU's current pc, op byte first.
+- `uio[5]` shows the byte phase only in load mode and `uio[4]` the strobe
+  only in run mode, so both follow `uio[7]` at once.
 
 ## Design choices
 
@@ -155,18 +184,20 @@ sequences for the Fibonacci and countdown programs are in
 [`src/mini8_load.v`](src/mini8_load.v) is [`src/mini8.v`](src/mini8.v)
 (byte-identical to Emergence at commit `70fcb754`, kept for reference and
 for the diff; it is not built) with the ROM replaced
-(`git diff --no-index src/mini8.v src/mini8_load.v`: 48 lines added, 18
+(`git diff --no-index src/mini8.v src/mini8_load.v`: 51 lines added, 18
 removed):
 
 - the 14-line ROM becomes the memory registers and their read tree;
 - new ports: `load`, `wen`, `din` in; `wrote` (the strobe), `half` (byte
   phase) and `rdata` (readback) out;
 - the clocked block gains an `else if (load)` branch that writes the byte and
-  steps the address, and run mode sets `wrote` on OUT. The datapath lines
-  (register select, ALU, `writes_acc`, zero flag, `case (op)`) are unchanged.
+  steps the address; run mode sets `wrote` on OUT and clears `half`. The
+  datapath lines (register select, ALU, `writes_acc`, zero flag,
+  `case (op)`) are unchanged.
 
-[`src/project.v`](src/project.v) connects it to the pins and muxes `uo_out`
-between the port and the readback byte.
+[`src/project.v`](src/project.v) connects it to the pins, muxes `uo_out`
+between the port and the readback byte, and shows the byte phase only in
+load mode and the strobe only in run mode.
 
 ## Emergence's own flow
 
@@ -180,8 +211,8 @@ cells:
 
 | | `mini8.v` (ROM) | `mini8_load.v` |
 |---|---|---|
-| cells | 53 DFF, 7 FA, 403 NAND2, 205 INV, 59 NOR2, 11 XOR2 | 247 DFF, 14 FA, 8,433 NAND2, 171 INV, 72 NOR2, 17 XOR2 |
-| transistors | 3,696 | 39,696 |
+| cells | 53 DFF, 7 FA, 403 NAND2, 205 INV, 59 NOR2, 11 XOR2 | 247 DFF, 14 FA, 8,434 NAND2, 172 INV, 72 NOR2, 16 XOR2 |
+| transistors | 3,696 | 39,686 |
 | equivalence, gate netlist vs RTL | 20,000 sampled points: ok | 20,000 sampled points: ok |
 | fmax, Emergence's STA (1.2 V, 300 K) | 489 MHz | 400 MHz |
 
@@ -198,7 +229,8 @@ They describe Emergence's 150 nm cells, not this GF180 layout.
 same tests run on the RTL (`test` workflow) and on the gate-level netlist from
 the layout (`gl_test` job). Each test loads its program through the pins,
 reads it back with `uio[6]`, runs it, and compares `uo_out`, the program
-counter and the strobe at every cycle with an instruction-set model,
+counter, the strobe and the byte phase at every cycle with an
+instruction-set model,
 [`test/mini8_model.py`](test/mini8_model.py), written from the instruction
 table rather than from the RTL.
 
@@ -214,12 +246,17 @@ table rather than from the RTL.
   started by a reset after loading.
 - `test_random_programs`: 300 seeded random programs (seed 20261205; the
   `RANDOM_PROGRAMS` and `RANDOM_SEED` environment variables change them).
-  Each is loaded with junk in the op bytes' ignored top nibble, read back,
-  and run for 64 cycles, 19,200 instructions in all, every opcode including
-  the unused C-F. Half start by dropping `uio[7]` after the load wraps to word
-  0, half by a reset. Opcodes are weighted towards LDI, ST and OUT, and half
+  Each is loaded with junk in the op bytes' ignored top nibble (checking
+  that `uo_out` shows the previous program's byte before each write), read
+  back, and run for 64 cycles, 19,200 instructions in all, every opcode
+  including the unused C-F. Half start by dropping `uio[7]` after the load
+  wraps to word 0, half by a reset. Opcodes are weighted towards LDI, ST and OUT, and half
   the LDI immediates are edge values (0, 1, 0x7F, 0x80, 0xFF, powers of two),
   so ALU results and the zero flag reach the pins.
+- `test_load_mode_mid_word`: `uio[7]` dropped after an op byte runs the
+  half-written word (new op, old arg); raised again without a reset after
+  an OUT, it shows the strobe off and the byte phase at 0, and the next word
+  goes in at the CPU's pc. The whole memory is then read back.
 - `test_reset_mid_load`: a reset halfway through a word, with `uio[7]` high
   and 0xFF on `ui_in`, writes nothing and clears the address and the byte
   phase; the words already loaded survive, and loading restarts at word 0.
@@ -230,39 +267,16 @@ Do the random programs catch bugs? Seven one-line bugs were put into
 `mini8_load.v` one at a time (OR computing XOR, XOR not writing acc, ST r2
 writing r3, SUB reversed, JZ inverted, the zero flag ignoring bit 7, JMP
 dropping address bit 0), and 300 programs from the same generator ran on
-each in Icarus Verilog: every bug changed the pins in 4 to 122 of them. The
-directed tests catch the ALU and JZ bugs too, and the readback catches
-load-path bugs.
+each in Icarus Verilog: every bug changed the pins in 4 to 122 of them.
+Some are caught by the directed tests too, but not all: the zero flag
+ignoring bit 7 is caught only by the random programs (4 of 300), because no
+directed program produces 0x80. The readback checks catch load-path bugs.
+A readback that shows the other byte of the word while writing passed all
+300 programs until the write-pass check was added; with the check, all 300
+catch it (in an Icarus harness that runs the same programs and checks).
 
 Locally: `cd test && make` (needs Icarus Verilog and
 `pip install -r test/requirements.txt`).
-
-## Submit to Tiny Tapeout: open decision
-
-Nothing has been submitted, ordered or paid for. Both versions fit one 1x1
-tile, so the price is the same: EUR 70 per tile; EUR 185 with one subsidized
-devkit and shipping (`main`'s check of the price table behind the
-[calculator](https://app.tinytapeout.com/calculator?tiles=1&pcbs=1)).
-
-**Tiles.** On 2026-12-05 at 21:56 UTC the public shuttle API reported
-GF26e with 158 tiles and `available: -1`, and GF26c with 0 of 159
-(`https://app.tinytapeout.com/api/shuttles/ttgf26e`, `.../ttgf26c`). `main`'s
-earlier check found 1 tile left on GF26e. Unless Tiny Tapeout adds tiles,
-neither GF shuttle can take another 1x1 project before the deadline
-(2026-12-07 20:00 UTC). Check the app before deciding.
-
-What submitting would involve (as on `main`):
-
-- Tiny Tapeout's [terms](https://tinytapeout.com/terms/) publish every
-  submitted design and its documentation, under Apache-2.0. So this repository
-  would go public first, and the viewer job would then need GitHub Pages
-  (Settings > Pages > Source: GitHub Actions).
-- To submit this variant rather than the fixed-ROM one, merge this branch
-  into `main` first, so the default branch, its info.yaml and its last `gds`
-  run all describe the loadable design.
-- Sign in at [app.tinytapeout.com](https://app.tinytapeout.com) with GitHub,
-  pay, create the project from this repository, and submit before the
-  deadline.
 
 ## Changes to the Tiny Tapeout template
 
@@ -272,10 +286,15 @@ What submitting would involve (as on `main`):
   (Settings > Pages > Source: GitHub Actions) and push.
 - `.github/workflows/emergence.yaml`: added (above). Not part of the
   template's flow.
+- Every workflow: Actions pinned to commit SHAs (tag in a comment), and a
+  read-only `GITHUB_TOKEN` (`permissions: contents: read`).
 - `src/config.json`: `CLOCK_PERIOD` 20 -> 25 ns as on `main`;
   `RUN_POST_GRT_DESIGN_REPAIR` and `RUN_POST_GRT_RESIZER_TIMING` on, and
-  `EXTRA_EXCLUDED_CELLS` keeps the delay cells (`dly*`) out of buffering
-  (see Results). Everything else is the template's flow and configuration.
+  `EXTRA_EXCLUDED_CELLS` keeps the delay cells (`dly*`) out of buffering;
+  `SIGNOFF_SDC_FILE` points the post-route STA at
+  [`src/signoff.sdc`](src/signoff.sdc), LibreLane's own `base.sdc` at
+  33.3 ns (see Results). Everything else is the template's flow and
+  configuration.
 
 ## Credits and license
 
