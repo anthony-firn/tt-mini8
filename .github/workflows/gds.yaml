@@ -39,6 +39,10 @@ jobs:
 
   viewer:
     needs: gds
+    # The viewer publishes the GDS on GitHub Pages, which is public. Skip it
+    # while this repository is private; once it is public, enable Pages
+    # (Settings > Pages > Source: GitHub Actions) and it runs on the next push.
+    if: ${{ !github.event.repository.private }}
     runs-on: ubuntu-24.04
     permissions:
       pages: write      # to deploy to Pages
