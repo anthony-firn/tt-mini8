@@ -6,14 +6,17 @@ on:
     branches: none
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   fpga:
     runs-on: ubuntu-24.04
     steps:
       - name: checkout repo
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           submodules: recursive
 
       - name: FPGA bitstream for TT ASIC Sim (ICE40UP5K)
-        uses: TinyTapeout/tt-gds-action/fpga/ice40up5k@ttgf26c
+        uses: TinyTapeout/tt-gds-action/fpga/ice40up5k@df73a1e7b52e940423ff55f9354b2b8140d38cb7 # ttgf26c
