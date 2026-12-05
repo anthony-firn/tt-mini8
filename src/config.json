@@ -17,16 +17,18 @@
 
   "//": "CLOCK_PERIOD - Increase this in case you are getting setup time violations.",
   "//": "The value is in nanoseconds, so 20ns == 50MHz.",
-  "//": "tt-mini8: 25 ns (40 MHz). At 20 ns the slow corner (ss, 125 C, 3.0 V) missed setup by 2.4 ns.",
+  "//": "tt-mini8 loadable: 25 ns (40 MHz), as on main. Typical and fast corners meet it; the slow corner",
+  "//": "(ss, 125 C, 3.0 V) misses it by 7.2 ns, so the layout meets every corner at 32.5 ns (30.7 MHz).",
+  "//": "A 35 ns target gave a worse layout (slow corner needs 37.2 ns): the resizer then works less.",
   "CLOCK_PERIOD": 25,
 
   "//": "tt-mini8 loadable: keep the resizer from using delay cells (dlya/dlyb/dlyc) as fanout buffers;",
-  "//": "it picked dlyb_1 (3.3 ns at ss) as the weakest cell with Z = I.",
+  "//": "it picked dlyb_1 (3.3 ns at ss) as the weakest cell with Z = I. On its own this did not improve the slack.",
   "EXTRA_EXCLUDED_CELLS": ["gf180mcu_fd_sc_mcu7t5v0__dly*"],
 
   "//": "tt-mini8 loadable: repair slew and setup again after global routing, with routed parasitics.",
-  "//": "Without it the slow corner (ss, 125 C, 3.0 V) is left with 300+ slew violations (up to 7.9 ns",
-  "//": "against 3 ns) on fanout nets the pre-route estimate thought were fine, and a setup violation.",
+  "//": "Without it the slow corner keeps 300+ slew violations (up to 7.9 ns against 3 ns) on fanout nets",
+  "//": "the pre-route estimate thought were fine; with it, 52 (up to 3.9 ns), and 1.4 ns more slack.",
   "RUN_POST_GRT_DESIGN_REPAIR": 1,
   "RUN_POST_GRT_RESIZER_TIMING": 1,
 

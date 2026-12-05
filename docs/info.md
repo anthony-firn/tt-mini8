@@ -1,69 +1,95 @@
 ## How it works
 
 mini8 is the 8-bit CPU from [Emergence](https://github.com/anthony-firn/emergence),
-a simulation project in which this same Verilog is synthesized onto
+a simulation project in which the same Verilog is synthesized onto
 transistor-simulated cells and checked for timing, power and temperature
 (see its [chip write-up](https://github.com/anthony-firn/emergence/blob/main/analysis/chip.md)).
-This tile takes the RTL, unchanged, through the Tiny Tapeout flow
-(LibreLane: Yosys, OpenROAD, Magic, KLayout, Netgen) on the GlobalFoundries
-180 nm PDK (gf180mcuD).
+In Emergence its program is a fixed 16-word ROM. In this tile the ROM is
+replaced by a 16-word program memory that you write through the pins, so the
+chip runs any program of up to 16 instructions and every instruction is in
+the silicon.
 
-The CPU has a 4-bit program counter, an accumulator, four 8-bit registers, a
-zero flag, an 8-bit output port and a 16-word ROM of 12-bit instructions
-`{op[3:0], arg[7:0]}`:
+The CPU has a 4-bit program counter, an accumulator, four 8-bit registers
+(r0-r3), a zero flag and an 8-bit output port. It runs one instruction per
+clock. Instructions are 12 bits, `{op[3:0], arg[7:0]}`:
 
 | op | instruction | | op | instruction |
 |----|-------------|-|----|-------------|
-| 1 | LDI k: acc = k | | 7 | OR r |
-| 2 | LD r: acc = r | | 8 | XOR r |
+| 1 | LDI k: acc = k | | 7 | OR r: acc = acc \| r |
+| 2 | LD r: acc = r | | 8 | XOR r: acc = acc ^ r |
 | 3 | ST r: r = acc | | 9 | OUT: port = acc |
-| 4 | ADD r | | A | JMP a |
-| 5 | SUB r | | B | JZ a |
-| 6 | AND r | | 0 | NOP |
+| 4 | ADD r: acc = acc + r | | A | JMP a: pc = a |
+| 5 | SUB r: acc = acc - r | | B | JZ a: if zero, pc = a |
+| 6 | AND r: acc = acc & r | | 0, C-F | no operation |
 
-The ROM holds a Fibonacci program. Addresses 0-3 set r0 = 0 and r1 = 1;
-addresses 4-12 loop: acc = r0 + r1, OUT, then shift r1 into r0 and the sum
-into r1. The first value appears 7 clock cycles after reset and a new one
-every 9 cycles. Arithmetic is 8-bit and wraps:
-1, 2, 3, 5, 8, 13, 21, 34, 55, 89, 144, 233, 121, 98, ...
+`r` is `arg[1:0]` and `a` is `arg[3:0]`; the other arg bits are ignored.
+Arithmetic is 8-bit and wraps. The zero flag is set by every instruction that
+writes acc (LDI, LD and the ALU operations) and is left alone by the others.
 
-The wrapper (`src/project.v`) adds no logic to the CPU. It puts the output
-port on `uo_out`, the program counter on `uio[3:0]`, and a strobe on `uio[4]`
-that is high for the one cycle after OUT writes the port (program counter = 7).
+**Run mode** (`uio[7]` low): `uo_out` is the output port, `uio[3:0]` the
+program counter, and `uio[4]` is high for the one cycle after OUT wrote the
+port.
 
-Because the program is fixed in ROM, synthesis keeps only the hardware the
-program can reach. Register r3, the zero flag and the SUB, AND, OR, XOR and
-JZ paths are never used, so they are optimized away: the tile is the
-Fibonacci machine the ROM describes, not the full instruction set.
-(Emergence's own synthesis keeps every register.)
+**Load mode** (`uio[7]` high): the CPU stops and the program counter becomes
+the load address. Each rising clock edge takes one byte from `ui_in`: first
+the op byte (opcode in `ui[3:0]`, `ui[7:4]` ignored), then the arg byte,
+after which the address moves to the next word. `uio[5]` shows which byte
+comes next (0 = op, 1 = arg) and `uio[3:0]` the word. `uo_out` shows the byte
+stored at that position before the clock overwrites it. With `uio[6]` high
+the clock steps through the memory without writing, so the whole program
+can be read back.
+
+Reset (`rst_n` low) clears the CPU's registers, the program counter and the
+byte phase. It does not clear the program memory.
 
 ## How to test
 
-1. Select the project and set a clock. The default is 10 MHz. The layout
-   meets timing at 40 MHz at every corner the flow checks (slow corner:
-   ss, 125 °C, 3.0 V). A slow or hand-stepped clock works too.
-2. Hold `rst_n` low for at least one rising clock edge, then release it.
-3. Sample `uo_out` on a rising clock edge while `uio[4]` is high. Expect
-   1, 2, 3, 5, 8, 13, ... `uio[3:0]` counts 0 to 12, then 4 to 12 repeatedly.
+1. Set a clock. The layout meets setup at every corner the flow checks at
+   30 MHz or slower (slow corner: ss, 125 °C, 3.0 V), and at the typical
+   corner up to about 59 MHz. Hold `rst_n` low for at least one rising edge.
+2. Set `uio[7]` = 1 and `uio[6]` = 0, release `rst_n`, and present 32 bytes
+   on `ui_in`, one per rising edge: op, arg, op, arg, ... for words 0 to 15.
+3. Optional readback: hold `rst_n` low for one edge, set `uio[6]` = 1, and
+   read `uo_out` before each of the next 32 rising edges.
+4. Set `uio[7]` = 0. After exactly 32 bytes the address has wrapped to 0, so
+   the program starts on the next edge, as after a reset. After a partial
+   load, pulse `rst_n` to start from word 0.
+5. Sample `uo_out` on a rising clock edge while `uio[4]` is high.
 
-On the demo board `uo_out` also drives the seven-segment display, which will
-show segment patterns rather than digits.
+Fibonacci, the program of the fixed-ROM version of this chip
+(1, 2, 3, 5, 8, 13, ..., wrapping at 256):
+
+```
+01 00  03 00  01 01  03 01  02 00  04 01  09 00  03 02
+02 01  03 00  02 02  03 01  0A 04  00 00  00 00  00 00
+```
+
+Countdown with SUB and JZ (10, 9, ..., 1, 0, then it stops):
+
+```
+01 01  03 01  01 0A  09 00  05 01  0B 07  0A 03  09 00
+0A 08  00 00  00 00  00 00  00 00  00 00  00 00  00 00
+```
 
 In simulation: `cd test && make` runs the cocotb tests on the RTL, and
 `make GATES=yes` runs the same tests on the gate-level netlist after
-hardening (functional, unit-delay cells). They check every pin cycle by
-cycle against the program for more than 40 outputs, the reset state, and a
-reset in the middle of a run.
+hardening. They load and read back each program through the pins and check
+every pin, every cycle, against an instruction-set model
+(`test/mini8_model.py`): Fibonacci (identical to the fixed-ROM chip, cycle
+for cycle), the countdown, AND/OR/XOR/ADD, 300 seeded random programs, and a
+reset during a load and during a run.
 
 ## External hardware
 
-None. A logic analyzer, or the demo board's RP2040 reading `uo_out` and
-`uio[4:0]`, is enough.
+None. The demo board's RP2040 can drive `ui_in` and `uio[7:6]` to load a
+program and read `uo_out` and `uio[5:0]`; a logic analyzer works too.
 
 ## Limits
 
 - No silicon yet: the layout passes the flow's checks, but it has not been
   fabricated or measured.
-- The timing and power numbers in the Emergence write-up come from its own
-  150 nm transistor-simulated cell library. They do not describe this
-  GF180 layout.
+- The program memory is 192 flip-flops, which is most of the tile. Its
+  contents are random after power-up, so load a program before running.
+- At the slow corner there are 52 max-slew warnings above the library's 3 ns limit
+  (up to 3.9 ns); LibreLane reports these as warnings. None at the typical
+  or fast corner.
