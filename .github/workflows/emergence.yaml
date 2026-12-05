@@ -1,0 +1,35 @@
+name: emergence
+
+# Runs Emergence's own flow (Verilog parser, synthesis onto its
+# transistor-simulated cells, sampled equivalence check, timing and power)
+# on the CPU, as a check that src/mini8_load.v stays inside the Verilog
+# subset Emergence reads. Informational: the Tiny Tapeout flow does not use it.
+
+on: [push, workflow_dispatch]
+
+jobs:
+  report:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v6
+
+      - name: Checkout Emergence
+        uses: actions/checkout@v6
+        with:
+          repository: anthony-firn/emergence
+          ref: e214724c2d1273aa53fb2b472c925bc7cd9f0487
+          path: emergence
+          sparse-checkout: fluid
+
+      - name: Emergence report on mini8.v and mini8_load.v
+        working-directory: emergence/fluid
+        shell: bash
+        run: |
+          cargo build -p chip --release --example report
+          for v in mini8.v mini8_load.v; do
+            echo "## Emergence report: src/$v at 40 MHz" >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+            cargo run -q -p chip --release --example report -- "$GITHUB_WORKSPACE/src/$v" 40 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+          done

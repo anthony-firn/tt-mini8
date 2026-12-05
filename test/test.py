@@ -1,117 +1,251 @@
 # SPDX-FileCopyrightText: © 2024 Tiny Tapeout
 # SPDX-FileCopyrightText: © 2026 Anthony Firn
 # SPDX-License-Identifier: Apache-2.0
-"""cocotb tests for tt_um_anthony_firn_mini8.
+"""cocotb tests for tt_um_anthony_firn_mini8, the loadable-program variant.
 
 They drive and read only the tile's pins, so the same tests run on the RTL
 (`make`) and on the gate-level netlist from the hardening flow
-(`make GATES=yes`, the gl_test job).
+(`make GATES=yes`, the gl_test job). Each test loads a program through the
+pins, reads it back, runs it and compares every pin, every cycle, with the
+instruction-set model in mini8_model.py.
 
 Inputs change and outputs are read on the falling edge, half a cycle away
 from the rising edge the CPU uses.
 """
 
+import os
+import random
+import sys
+
 import cocotb
 from cocotb.clock import Clock
-from cocotb.triggers import ClockCycles, FallingEdge
+from cocotb.triggers import ClockCycles, FallingEdge, Timer
 
-# The ROM program (see src/mini8.v): set up r0 = 0, r1 = 1 at addresses 0-3,
-# then loop over addresses 4-12 (JMP 4 at 12). OUT is at address 6.
-LOOP_START = 4
-LOOP_LEN = 9
-OUT_ADDR = 6
-UIO_OE = 0b0001_1111
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from mini8_model import (  # noqa: E402
+    ADD, AND, JMP, JZ, LD, LDI, OR, OUT, ST, SUB, XOR, Mini8, ins, rom_program,
+)
 
+LOAD = 0x80        # uio_in[7]: load mode
+READ_ONLY = 0x40   # uio_in[6]: in load mode, step through without writing
+UIO_OE = 0b0011_1111
+RANDOM_PROGRAMS = int(os.environ.get("RANDOM_PROGRAMS", "300"))
+RANDOM_SEED = int(os.environ.get("RANDOM_SEED", "20261205"))
+RANDOM_RUN_CYCLES = 64
 
-def expected_pc(k):
-    """Program counter after k rising edges out of reset."""
-    return k if k < LOOP_START else LOOP_START + (k - LOOP_START) % LOOP_LEN
-
-
-def fibonacci_outputs(n):
-    """The first n values the program writes to the port: r0 + r1, 8-bit wrap."""
-    r0, r1, out = 0, 1, []
-    for _ in range(n):
-        s = (r0 + r1) & 0xFF
-        out.append(s)
-        r0, r1 = r1, s
-    return out
+# Counts 10 down to 0 with SUB and JZ, then stops (JMP to itself at 8).
+COUNTDOWN = [ins(LDI, 1), ins(ST, 1), ins(LDI, 10), ins(OUT), ins(SUB, 1),
+             ins(JZ, 7), ins(JMP, 3), ins(OUT), ins(JMP, 8)] + [0] * 7
+# r2 = 0xF0, r3 = 0x3C; outputs r2 & r3, r2 | r3, r2 ^ r3, then (r2 ^ r3) + r3.
+BITOPS = [ins(LDI, 0xF0), ins(ST, 2), ins(LDI, 0x3C), ins(ST, 3),
+          ins(LD, 2), ins(AND, 3), ins(OUT), ins(LD, 2), ins(OR, 3), ins(OUT),
+          ins(LD, 2), ins(XOR, 3), ins(OUT), ins(ADD, 3), ins(OUT), ins(JMP, 15)]
 
 
-def expected_pins(k):
-    """(uo_out, pc, strobe) after k rising edges out of reset."""
-    outs_done = 0 if k <= OUT_ADDR else 1 + (k - OUT_ADDR - 1) // LOOP_LEN
-    port = fibonacci_outputs(outs_done)[-1] if outs_done else 0
-    pc = expected_pc(k)
-    return port, pc, int(pc == OUT_ADDR + 1)
-
-
-def read_pins(dut):
-    """(uo_out, pc, strobe) as the pins show them now; checks the fixed bits."""
+def status(dut):
+    """(pc, strobe, byte phase) from uio_out; checks the fixed bits."""
     uio = dut.uio_out.value.to_unsigned()
     assert dut.uio_oe.value.to_unsigned() == UIO_OE, "uio_oe"
-    assert uio >> 5 == 0, "uio_out[7:5] must stay 0"
-    return dut.uo_out.value.to_unsigned(), uio & 0xF, (uio >> 4) & 1
+    assert uio >> 6 == 0, "uio_out[7:6] must stay 0"
+    return uio & 0xF, (uio >> 4) & 1, (uio >> 5) & 1
 
 
-async def start_and_reset(dut, cycles=5):
-    """Start the clock, hold rst_n low for `cycles`, release on a falling edge."""
+def run_pins(dut):
+    """(uo_out, pc, strobe) in run mode, where the byte phase stays 0."""
+    pc, strobe, half = status(dut)
+    assert half == 0, "byte phase in run mode"
+    return dut.uo_out.value.to_unsigned(), pc, strobe
+
+
+async def set_mode(dut, uio_in):
+    """Change uio_in (load / read-only) and let uo_out settle."""
+    dut.uio_in.value = uio_in
+    await Timer(100, unit="ns")
+
+
+async def start(dut):
+    """Start the clock and hold reset; returns on a falling edge, still in reset."""
     cocotb.start_soon(Clock(dut.clk, 10, unit="us").start())
     dut.ena.value = 1
     dut.ui_in.value = 0
     dut.uio_in.value = 0
     dut.rst_n.value = 0
-    await ClockCycles(dut.clk, cycles)
+    await ClockCycles(dut.clk, 3)
     await FallingEdge(dut.clk)
-    assert read_pins(dut) == (0, 0, 0), "reset state"
+
+
+async def reset(dut, cycles=2):
+    """Hold rst_n low for `cycles` rising edges; returns on a falling edge."""
+    dut.rst_n.value = 0
+    for _ in range(cycles):
+        await FallingEdge(dut.clk)
     dut.rst_n.value = 1
 
 
-async def check_cycles(dut, n, first=0):
-    """Check the pins against the program at every falling edge for n cycles."""
-    for k in range(first, first + n):
-        got = read_pins(dut)
-        assert got == expected_pins(k), f"cycle {k}: got {got}, want {expected_pins(k)}"
+async def load(dut, words, read_only=False, junk=0):
+    """From reset, send `words` op byte first (junk in the op byte's ignored
+    top nibble). With read_only, step through instead and check the readback."""
+    await set_mode(dut, LOAD | (READ_ONLY if read_only else 0))
+    for i, w in enumerate(words):
+        for half, byte in enumerate((w >> 8, w & 0xFF)):
+            assert status(dut) == (i % 16, 0, half), f"load word {i} byte {half}"
+            if read_only:
+                got = dut.uo_out.value.to_unsigned()
+                assert got == byte, f"readback word {i} byte {half}: {got:#x}, want {byte:#x}"
+            else:
+                dut.ui_in.value = byte | (junk << 4 if half == 0 else 0)
+            await FallingEdge(dut.clk)
+    dut.ui_in.value = 0
+
+
+async def load_and_verify(dut, words):
+    """Reset, load 16 words, reset, read them back. Leaves pc at 0 in load mode."""
+    await reset(dut)
+    await load(dut, words)
+    await reset(dut)
+    await load(dut, words, read_only=True)
+
+
+async def run_and_check(dut, model, cycles):
+    """Compare every pin with the model at each falling edge; returns OUT values."""
+    seen = []
+    for k in range(cycles):
+        got, want = run_pins(dut), model.pins()
+        assert got == want, f"run cycle {k}: got {got}, want {want}"
+        if got[2]:
+            seen.append(got[0])
+        model.step()
         await FallingEdge(dut.clk)
+    return seen
 
 
 @cocotb.test()
 async def test_reset(dut):
     """While rst_n is low the CPU sits at pc 0 with the port cleared."""
-    await start_and_reset(dut)
-    dut.rst_n.value = 0
+    await start(dut)
     for _ in range(4):
+        assert run_pins(dut) == (0, 0, 0)
         await FallingEdge(dut.clk)
-        assert read_pins(dut) == (0, 0, 0)
+
+
+def rom_chip_pins(k):
+    """(uo_out, pc, strobe) of the fixed-ROM chip (main branch) after k rising
+    edges: r0, r1 set up at addresses 0-3, then a loop over 4-12 with OUT at 6."""
+    pc = k if k < 4 else 4 + (k - 4) % 9
+    outs_done = 0 if k <= 6 else 1 + (k - 7) // 9
+    r0, r1, port = 0, 1, 0
+    for _ in range(outs_done):
+        port = (r0 + r1) & 0xFF
+        r0, r1 = r1, port
+    return port, pc, int(pc == 7)
 
 
 @cocotb.test()
 async def test_fibonacci(dut):
-    """Cycle-exact run: pc trace, strobe and port for 40 Fibonacci outputs."""
-    await start_and_reset(dut)
-    n_out = 40
-    await check_cycles(dut, OUT_ADDR + 1 + LOOP_LEN * n_out)
-
-    # Collect what a board would see: uo_out sampled when the strobe is high.
+    """The fixed-ROM chip's program, loaded: the same pins, cycle by cycle."""
+    prog = rom_program()
+    await start(dut)
+    await load_and_verify(dut, prog)
+    await set_mode(dut, 0)  # 16 words loaded: pc has wrapped to 0
+    model = Mini8(prog)
     seen = []
-    for _ in range(LOOP_LEN * 3):
-        port, _, strobe = read_pins(dut)
-        if strobe:
-            seen.append(port)
+    for k in range(7 + 9 * 43):
+        got = run_pins(dut)
+        assert got == rom_chip_pins(k) == model.pins(), f"cycle {k}: got {got}, want {rom_chip_pins(k)}"
+        if got[2]:
+            seen.append(got[0])
+        model.step()
         await FallingEdge(dut.clk)
-    assert seen == fibonacci_outputs(n_out + 3)[n_out:]
-    dut._log.info(f"first outputs: {fibonacci_outputs(n_out + 3)[:16]}")
+    assert seen[:14] == [1, 2, 3, 5, 8, 13, 21, 34, 55, 89, 144, 233, 121, 98]
+    dut._log.info(f"{len(seen)} outputs, first {seen[:16]}")
+
+
+@cocotb.test()
+async def test_countdown(dut):
+    """SUB and JZ: 10, 9, ..., 1, 0, then the program stops."""
+    await start(dut)
+    await load_and_verify(dut, COUNTDOWN)
+    await set_mode(dut, 0)
+    seen = await run_and_check(dut, Mini8(COUNTDOWN), 120)
+    assert seen == list(range(10, -1, -1)), seen
+    assert run_pins(dut)[1] == 8, "stopped at the JMP to itself"
+
+
+@cocotb.test()
+async def test_bit_ops(dut):
+    """AND, OR, XOR and ADD on r2 and r3; started by a reset after loading."""
+    await start(dut)
+    await load_and_verify(dut, BITOPS)
+    await set_mode(dut, 0)
+    await reset(dut)
+    seen = await run_and_check(dut, Mini8(BITOPS), 40)
+    assert seen == [0x30, 0xFC, 0xCC, 0x08], [hex(v) for v in seen]
+
+
+@cocotb.test()
+async def test_random_programs(dut):
+    """Seeded random programs: load, read back, run, compare every cycle."""
+    rng = random.Random(RANDOM_SEED)
+    dut._log.info(f"{RANDOM_PROGRAMS} programs, seed {RANDOM_SEED}")
+    await start(dut)
+    ops = [0] * 16
+    for n in range(RANDOM_PROGRAMS):
+        prog = [rng.randrange(1 << 12) for _ in range(16)]
+        await reset(dut)
+        await load(dut, prog, junk=rng.randrange(16))
+        await reset(dut)
+        await load(dut, prog, read_only=True)
+        await set_mode(dut, 0)
+        if n % 2:  # half start from a reset, half from the load wrapping to word 0
+            await reset(dut)
+        model = Mini8(prog)
+        for k in range(RANDOM_RUN_CYCLES):
+            got, want = run_pins(dut), model.pins()
+            assert got == want, f"program {n} {[f'{w:03x}' for w in prog]} cycle {k}: got {got}, want {want}"
+            ops[prog[model.pc] >> 8] += 1
+            model.step()
+            await FallingEdge(dut.clk)
+    dut._log.info(f"{RANDOM_PROGRAMS} programs passed; instructions run per opcode 0-F: {ops}")
+    assert all(ops), "every opcode ran at least once"
+
+
+@cocotb.test()
+async def test_reset_mid_load(dut):
+    """Reset during a load writes nothing, clears pc and the byte phase, and
+    keeps the program; loading then starts again at word 0."""
+    await start(dut)
+    await reset(dut)
+    await load(dut, BITOPS[:5])
+    dut.ui_in.value = BITOPS[5] >> 8  # the op byte of word 5 only
+    await FallingEdge(dut.clk)
+    assert status(dut) == (5, 0, 1), "halfway through word 5"
+    dut.ui_in.value = 0xFF  # junk on the bus during reset, LOAD still high
+    dut.rst_n.value = 0
+    for _ in range(3):
+        await FallingEdge(dut.clk)
+        assert status(dut) == (0, 0, 0), "reset clears pc and the byte phase"
+    dut.rst_n.value = 1
+    dut.ui_in.value = 0
+    await load(dut, BITOPS[:5], read_only=True)  # words 0-4 survived the reset
+    assert dut.uo_out.value.to_unsigned() == BITOPS[5] >> 8, "op byte of word 5"
+    await load_and_verify(dut, COUNTDOWN)
+    await set_mode(dut, 0)
+    seen = await run_and_check(dut, Mini8(COUNTDOWN), 120)
+    assert seen == list(range(10, -1, -1)), seen
 
 
 @cocotb.test()
 async def test_reset_mid_run(dut):
-    """Pulling rst_n low mid-program clears the CPU on the next clock edge."""
-    await start_and_reset(dut)
-    await check_cycles(dut, 50)
+    """Reset mid-program restarts it from word 0; the program stays loaded."""
+    await start(dut)
+    await load_and_verify(dut, COUNTDOWN)
+    await set_mode(dut, 0)
+    await run_and_check(dut, Mini8(COUNTDOWN), 37)
     dut.rst_n.value = 0
     await FallingEdge(dut.clk)
-    assert read_pins(dut) == (0, 0, 0), "synchronous reset after one edge"
+    assert run_pins(dut) == (0, 0, 0), "synchronous reset after one edge"
     await ClockCycles(dut.clk, 2)
     await FallingEdge(dut.clk)
     dut.rst_n.value = 1
-    await check_cycles(dut, OUT_ADDR + 1 + 2 * LOOP_LEN)
+    seen = await run_and_check(dut, Mini8(COUNTDOWN), 120)
+    assert seen == list(range(10, -1, -1)), seen
