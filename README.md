@@ -225,12 +225,14 @@ cells:
 | lookups outside the 1-250 fF tables | 0 (largest load 186 fF) | 0 after fan-out repair (largest load 197 fF; 884 fF before) |
 
 Emergence keeps r3 and the zero flag in the ROM version too: its synthesis
-does not remove registers that nothing reads, which Yosys does. The loadable
-CPU's program-memory multiplexer drives loads up to 884 fF, beyond the 250 fF
-Emergence's cells are characterised for; since Emergence
+does not remove registers that nothing reads, which Yosys does. Unrepaired,
+29 of the loadable CPU's driven nets carry more than the 250 fF Emergence's
+cells are characterised for, up to 884 fF. Since Emergence
 [PR #10](https://github.com/anthony-firn/emergence/pull/10) its synthesis
-splits every net loaded past 200 fF into inverter trees (32 nets, 125
-inverters here), so every timing lookup stays inside the tables. Emergence
+splits every net that a cell or flip-flop drives past 200 fF into inverter
+trees (32 nets, 125 inverters here), so every timing lookup stays inside the
+tables. Module inputs are left to the timing engine's ideal drive: the
+`load` input carries 884 fF, and `rst` and `wen` 691 fF each. Emergence
 checks the repaired netlist against this Verilog with a Yosys induction
 proof and against OpenSTA (4486.0 vs 4486.4 ps); see its
 [external-checks.md](https://github.com/anthony-firn/emergence/blob/main/analysis/external-checks.md).
