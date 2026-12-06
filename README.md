@@ -6,12 +6,13 @@ mini8 is the 8-bit accumulator CPU from
 [Emergence](https://github.com/anthony-firn/emergence)
 ([`fluid/projects/mini-cpu/mini8.v`](https://github.com/anthony-firn/emergence/blob/main/fluid/projects/mini-cpu/mini8.v),
 [chip write-up](https://github.com/anthony-firn/emergence/blob/main/analysis/chip.md)).
-On `main` this repository hardens it as Emergence wrote it, with its
-Fibonacci program in a fixed ROM, so synthesis keeps only the hardware that
-program uses. This branch, `loadable`, replaces the ROM with a 16-word
+This repository replaces mini8's fixed Fibonacci ROM with a 16-word
 program memory written through the pins: the chip runs any program of up to
 16 instructions, and every instruction of mini8's instruction set is in the
-layout. Same flow as `main`: the official
+layout. The earlier fixed-ROM build, which kept only the hardware the
+Fibonacci program uses, is tag
+[`fixed-rom`](https://github.com/anthony-firn/tt-mini8/tree/fixed-rom).
+The flow is the official
 [Tiny Tapeout](https://tinytapeout.com) GF180 Verilog template, hardened by
 LibreLane (Yosys, OpenROAD, Magic, KLayout, Netgen) on the GlobalFoundries
 180 nm PDK (gf180mcuD), in GitHub Actions.

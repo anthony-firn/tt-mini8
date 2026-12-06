@@ -21,7 +21,7 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           repository: anthony-firn/emergence
-          ref: e214724c2d1273aa53fb2b472c925bc7cd9f0487
+          ref: 4f68f861e6cb6a50bb967918c281fb53e7cd5777
           path: emergence
           sparse-checkout: fluid
 
