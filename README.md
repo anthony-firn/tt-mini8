@@ -30,12 +30,14 @@ multiplexer.
 From the hardening run of commit `1f48121`
 ([run 47579486417](https://github.com/anthony-firn/tt-mini8/actions/runs/47579486417),
 2026-12-05). Every job passed: `gds`, `precheck`, `gl_test`, `test`, `docs`,
-`emergence`. The commit after it changes only documentation and the layout
-picture. The fixed-ROM column is `main`'s run
-([47563709466](https://github.com/anthony-firn/tt-mini8/actions/runs/47563709466)),
-read from the same metrics.
+`emergence`. The commits after it change only documentation, the layout
+picture and the Emergence commit the `emergence` workflow checks out. The
+fixed-ROM column is from run
+[47563709466](https://github.com/anthony-firn/tt-mini8/actions/runs/47563709466)
+of `5a20020`, the design tagged `fixed-rom` (the tag adds only
+documentation), read from the same metrics.
 
-| | loadable (this branch) | fixed ROM (`main`) |
+| | loadable (`main`) | fixed ROM (tag `fixed-rom`) |
 |---|---|---|
 | Timing | **Signed off at 30 MHz: post-route STA meets setup and hold at all 9 corners (worst setup slack +2.57 ns, slow corner); the typical corner alone reaches about 64 MHz.** Tile logic only; the chip's pads and Tiny Tapeout's multiplexer are not modelled. 25 ns is a deliberately tight place-and-route target | Meets every corner at 40 MHz (25 ns), about 69 MHz typical |
 | Fits | **1x1**: die 346.64 x 160.72 µm, core 51,967 µm² | 1x1, same die |
@@ -95,7 +97,7 @@ How it got here, all in GitHub Actions:
 | [47574523721](https://github.com/anthony-firn/tt-mini8/actions/runs/47574523721) | delay cells excluded, 35 ns | -4.11 ns (needs 39.1 ns) | 326 (up to 7.87 ns) |
 | 47575174967 | + post-route repair, 35 ns | -2.14 ns (needs 37.1 ns) | 28 (up to 3.81 ns) |
 | [47575175247](https://github.com/anthony-firn/tt-mini8/actions/runs/47575175247) | + post-route repair, 25 ns | -7.19 ns (needs 32.2 ns) | 52 (up to 3.91 ns) |
-| [47579486417](https://github.com/anthony-firn/tt-mini8/actions/runs/47579486417) | the same, with run mode clearing the byte phase (this branch); sign-off at 33.3 ns | +2.57 ns at 33.3 ns (needs 30.8 ns) | 67 (up to 4.39 ns) |
+| [47579486417](https://github.com/anthony-firn/tt-mini8/actions/runs/47579486417) | the same, with run mode clearing the byte phase (`main`); sign-off at 33.3 ns | +2.57 ns at 33.3 ns (needs 30.8 ns) | 67 (up to 4.39 ns) |
 
 Two things came out of this. First, relaxing the constraint makes the
 layout slower at the slow corner: the resizer stops once its estimate meets
@@ -111,9 +113,12 @@ corner needs 1.4 ns less: small changes move this figure by about that much.
 Runs
 47574523698 and 47575174967 were on temporary probe branches, since deleted.
 
-**3D viewer.** The template's `viewer` job publishes the GDS to GitHub Pages.
-It is skipped while this repository is private. The GDS, OASIS, LEF, SPEF
-files and netlist are in each `gds` run's `tt_submission` artifact.
+**3D viewer.** The template's `viewer` job publishes the GDS to GitHub Pages
+from CI, at https://anthony-firn.github.io/tt-mini8/, a page that opens it in
+the [Tiny Tapeout GDS viewer](https://gds-viewer.tinytapeout.com). The job
+needs Pages enabled for the repository (Settings > Pages > Source: GitHub
+Actions). The GDS, OASIS, LEF, SPEF files and netlist are in each `gds`
+run's `tt_submission` artifact.
 
 ## What is on the pins
 
@@ -128,8 +133,9 @@ files and netlist are in each `gds` run's `tt_submission` artifact.
 | `uio[7]` (in) | 0 = run | 1 = load: the CPU stops |
 | `rst_n` | low = synchronous reset (mini8's `rst` is `~rst_n`): clears the CPU, the program counter and the byte phase, not the program | |
 
-Run mode keeps `main`'s mapping: output port on `uo_out`, program counter on
-`uio[3:0]`, "new value" strobe on `uio[4]`. On `main` the strobe was
+Run mode keeps the fixed-ROM build's mapping: output port on `uo_out`,
+program counter on `uio[3:0]`, "new value" strobe on `uio[4]`. In the
+fixed-ROM build the strobe was
 `pc == 7`, because the ROM's OUT sits at address 6; here it is a flip-flop
 set by OUT, since OUT can be anywhere.
 
@@ -160,7 +166,7 @@ so a reset is the way to start a load at word 0. Without one:
   12 bits (`LDI` carries an 8-bit immediate), so a 16 x 8-bit memory would
   have meant a new encoding. Loading 12 bits in one clock would need 13 input
   pins with the load strobe; the tile has 8 dedicated inputs, and `uio[5:0]`
-  stay outputs to keep `main`'s run-mode pins. Two bytes per word over
+  stay outputs to keep the fixed-ROM build's run-mode pins. Two bytes per word over
   `ui_in` costs 32 clocks per program and no extra logic beyond a byte-phase
   flip-flop.
 - **Flip-flops, not latches.** Latches would take less area but need a
@@ -247,7 +253,7 @@ table rather than from the RTL.
   cleared.
 - `test_fibonacci`: the ROM program, read out of `src/mini8.v`, loaded and run
   for 394 cycles (43 outputs, including the 8-bit wrap). Every pin equals
-  the fixed-ROM chip's at every cycle (the expectation is `main`'s test, not
+  the fixed-ROM chip's at every cycle (the expectation is the fixed-ROM build's test, not
   the model) and the model's.
 - `test_countdown`: SUB and JZ count 10, 9, ..., 1, 0, then the program
   stops on a JMP to itself.
@@ -291,15 +297,15 @@ Locally: `cd test && make` (needs Icarus Verilog and
 
 ## Changes to the Tiny Tapeout template
 
-- `.github/workflows/gds.yaml`: the `viewer` job is skipped while the
-  repository is private, because it publishes the GDS on GitHub Pages, which
-  is public. To use it once the repository is public, enable Pages
-  (Settings > Pages > Source: GitHub Actions) and push.
+- `.github/workflows/gds.yaml`: the `viewer` job runs only while the
+  repository is public, because it publishes the GDS on GitHub Pages, which
+  is public. It needs Pages enabled (Settings > Pages > Source: GitHub
+  Actions).
 - `.github/workflows/emergence.yaml`: added (above). Not part of the
   template's flow.
 - Every workflow: Actions pinned to commit SHAs (tag in a comment), and a
   read-only `GITHUB_TOKEN` (`permissions: contents: read`).
-- `src/config.json`: `CLOCK_PERIOD` 20 -> 25 ns as on `main`;
+- `src/config.json`: `CLOCK_PERIOD` 20 -> 25 ns as in the fixed-ROM build;
   `RUN_POST_GRT_DESIGN_REPAIR` and `RUN_POST_GRT_RESIZER_TIMING` on, and
   `EXTRA_EXCLUDED_CELLS` keeps the delay cells (`dly*`) out of buffering;
   `SIGNOFF_SDC_FILE` points the post-route STA at
