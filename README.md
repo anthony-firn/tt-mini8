@@ -205,27 +205,32 @@ load mode and the strobe only in run mode.
 Emergence can synthesize this CPU: `mini8_load.v` stays inside the Verilog
 subset its parser reads. The `emergence` workflow
 ([`.github/workflows/emergence.yaml`](.github/workflows/emergence.yaml), under
-a minute) checks out Emergence at `4f68f86`, builds its `report` example
+a minute) checks out Emergence at `ebf5e7e`, builds its `report` example
 and runs it on both CPUs. Emergence's flow takes one module, so it covers
 the CPU, not the Tiny Tapeout wrapper. On its own 150 nm transistor-level
 cells:
 
 | | `mini8.v` (ROM) | `mini8_load.v` |
 |---|---|---|
-| cells | 53 DFF, 7 FA, 403 NAND2, 205 INV, 59 NOR2, 11 XOR2 | 247 DFF, 14 FA, 8,434 NAND2, 172 INV, 72 NOR2, 16 XOR2 |
-| transistors | 3,696 | 39,686 |
+| cells | 53 DFF, 7 FA, 403 NAND2, 205 INV, 59 NOR2, 11 XOR2 | 247 DFF, 14 FA, 8,434 NAND2, 297 INV (125 of them fan-out buffers), 72 NOR2, 16 XOR2 |
+| transistors | 3,696 | 39,936 |
 | equivalence, gate netlist vs RTL | 20,000 sampled points: ok | 20,000 sampled points: ok |
-| fmax, Emergence's STA (1.2 V, 300 K) | 431 MHz (417 MHz with OpenSTA's worst-slew convention) | not valid: 214 MHz reported, but 152 lookups fall outside the cell tables |
-| lookups outside the 1-250 fF tables | 0 (largest load 186 fF) | 152 cell-arc and 4 clock-to-Q lookups on 29 nets (largest load 884 fF) |
+| fmax, Emergence's STA (1.2 V, 300 K) | 431 MHz (417 MHz with OpenSTA's worst-slew convention) | 230 MHz (223 MHz with worst slew) |
+| lookups outside the 1-250 fF tables | 0 (largest load 186 fF) | 0 after fan-out repair (largest load 197 fF; 884 fF before) |
 
 Emergence keeps r3 and the zero flag in the ROM version too: its synthesis
-does not remove registers that nothing reads, which Yosys does. Its
-synthesis also does not buffer high-fanout nets, so the loadable CPU's
-program-memory multiplexer drives loads up to 884 fF, beyond the 250 fF its
-cells are characterised for; Emergence's corner analysis refuses such a
-design, and the `report` figure for it is printed with that warning, not as
-a result. These numbers describe Emergence's 150 nm cells, not this GF180
-layout; the GF180 timing above comes from OpenROAD.
+does not remove registers that nothing reads, which Yosys does. The loadable
+CPU's program-memory multiplexer drives loads up to 884 fF, beyond the 250 fF
+Emergence's cells are characterised for; since Emergence
+[PR #10](https://github.com/anthony-firn/emergence/pull/10) its synthesis
+splits every net loaded past 200 fF into inverter trees (32 nets, 125
+inverters here), so every timing lookup stays inside the tables. Emergence
+checks the repaired netlist against this Verilog with a Yosys induction
+proof and against OpenSTA (4486.0 vs 4486.4 ps); see its
+[external-checks.md](https://github.com/anthony-firn/emergence/blob/main/analysis/external-checks.md).
+The clock is ideal there and nothing is placed. These numbers describe
+Emergence's 150 nm cells, not this GF180 layout; the GF180 timing above
+comes from OpenROAD.
 
 ## Tests
 
