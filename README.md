@@ -113,12 +113,12 @@ corner needs 1.4 ns less: small changes move this figure by about that much.
 Runs
 47574523698 and 47575174967 were on temporary probe branches, since deleted.
 
-**3D viewer.** The template's `viewer` job publishes the GDS to GitHub Pages
-from CI, at https://anthony-firn.github.io/tt-mini8/, a page that opens it in
-the [Tiny Tapeout GDS viewer](https://gds-viewer.tinytapeout.com). The job
-needs Pages enabled for the repository (Settings > Pages > Source: GitHub
-Actions). The GDS, OASIS, LEF, SPEF files and netlist are in each `gds`
-run's `tt_submission` artifact.
+**3D viewer.** When GitHub Pages is enabled for the repository (Settings >
+Pages > Source: GitHub Actions), the template's `viewer` job publishes the GDS
+from CI to https://anthony-firn.github.io/tt-mini8/, a page that opens it in
+the [Tiny Tapeout GDS viewer](https://gds-viewer.tinytapeout.com). Without
+Pages, the job skips the deploy and leaves a notice. The GDS, OASIS, LEF, SPEF
+files and netlist are in each `gds` run's `tt_submission` artifact.
 
 ## What is on the pins
 
@@ -301,8 +301,10 @@ Locally: `cd test && make` (needs Icarus Verilog and
 
 - `.github/workflows/gds.yaml`: the `viewer` job runs only while the
   repository is public, because it publishes the GDS on GitHub Pages, which
-  is public. It needs Pages enabled (Settings > Pages > Source: GitHub
-  Actions).
+  is public. It deploys only if Pages is enabled (Settings > Pages > Source:
+  GitHub Actions) and skips with a notice otherwise. It is
+  `continue-on-error`, so the `gds` result reports the build, precheck and
+  GL test, not the Pages deploy.
 - `.github/workflows/emergence.yaml`: added (above). Not part of the
   template's flow.
 - Every workflow: Actions pinned to commit SHAs (tag in a comment), and a
