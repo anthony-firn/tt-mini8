@@ -1,6 +1,6 @@
-![](../../workflows/gds/badge.svg) ![](../../workflows/docs/badge.svg) ![](../../workflows/test/badge.svg)
-
 # mini8 on Tiny Tapeout (GF180MCU): loadable-program variant
+
+[![gds workflow status](https://github.com/anthony-firn/tt-mini8/actions/workflows/gds.yaml/badge.svg)](https://github.com/anthony-firn/tt-mini8/actions/workflows/gds.yaml) [![docs workflow status](https://github.com/anthony-firn/tt-mini8/actions/workflows/docs.yaml/badge.svg)](https://github.com/anthony-firn/tt-mini8/actions/workflows/docs.yaml) [![test workflow status](https://github.com/anthony-firn/tt-mini8/actions/workflows/test.yaml/badge.svg)](https://github.com/anthony-firn/tt-mini8/actions/workflows/test.yaml)
 
 mini8 is the 8-bit accumulator CPU from
 [Emergence](https://github.com/anthony-firn/emergence)
@@ -115,10 +115,11 @@ Runs
 
 **3D viewer.** When GitHub Pages is enabled for the repository (Settings >
 Pages > Source: GitHub Actions), the template's `viewer` job publishes the GDS
-from CI to https://anthony-firn.github.io/tt-mini8/, a page that opens it in
-the [Tiny Tapeout GDS viewer](https://gds-viewer.tinytapeout.com). Without
-Pages, the job skips the deploy and leaves a notice. The GDS, OASIS, LEF, SPEF
-files and netlist are in each `gds` run's `tt_submission` artifact.
+from CI to the repository's Pages site, a page that opens it in the
+[Tiny Tapeout GDS viewer](https://gds-viewer.tinytapeout.com). Pages is not
+enabled for this repository, so the job skips the deploy and leaves a notice.
+The GDS, OASIS, LEF, SPEF files and netlist are in each `gds` run's
+`tt_submission` artifact.
 
 ## What is on the pins
 
