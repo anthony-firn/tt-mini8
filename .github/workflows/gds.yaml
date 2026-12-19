@@ -43,12 +43,32 @@ jobs:
   viewer:
     needs: gds
     # The viewer publishes the GDS on GitHub Pages, which is public. Skip it
-    # while this repository is private; once it is public, enable Pages
-    # (Settings > Pages > Source: GitHub Actions) and it runs on the next push.
+    # while this repository is private. It deploys only when Pages is enabled
+    # (Settings > Pages > Source: GitHub Actions); otherwise it leaves a notice.
+    # The run's result (and badge) reports the build, precheck and GL test,
+    # so a failed Pages deploy does not fail the run.
     if: ${{ !github.event.repository.private }}
+    continue-on-error: true
     runs-on: ubuntu-24.04
     permissions:
-      pages: write      # to deploy to Pages
+      pages: write      # to deploy to Pages, and to read whether Pages is enabled
       id-token: write   # to verify the deployment originates from an appropriate source
     steps:
-      - uses: TinyTapeout/tt-gds-action/viewer@df73a1e7b52e940423ff55f9354b2b8140d38cb7 # ttgf26c
+      - name: Check that GitHub Pages is enabled
+        id: pages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          status=$(curl -sS -o /dev/null -w '%{http_code}' \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/pages")
+          if [ "$status" = 404 ]; then
+            echo "::notice title=GDS viewer not deployed::GitHub Pages is not enabled for this repository (Settings > Pages > Source: GitHub Actions)."
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - if: steps.pages.outputs.enabled == 'true'
+        uses: TinyTapeout/tt-gds-action/viewer@df73a1e7b52e940423ff55f9354b2b8140d38cb7 # ttgf26c
